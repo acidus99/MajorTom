@@ -74,7 +74,6 @@ remain ideas for discussion, not approved implementation work.
 ## Bookmarks, Tabs, and Windows
 
 - Favorites Bar Dragging - Can't drag bookmarks on the Favorites Bar.
-- Unsupported-Content History - Back/Forward can leave the wrong content displayed. Test: gemini://jsreed5.org/about/contact/publickey.pgp
 - Dock Reopening - Unverified: clicking the Dock icon with no windows creates two; also check last-window quit behavior.
 - Close Tab Menu - Unverified: reported missing File > Close Tab; check visibility, selected-tab targeting, and Option variants.
 - Weird tabs button hovering off of UI

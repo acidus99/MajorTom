@@ -167,6 +167,103 @@ final class BrowserSessionTests: XCTestCase {
     }
 
     @MainActor
+    func testForwardRestoresUnsupportedContentAfterReturningToErrorPage() async throws {
+        // An error → unsupported response → Back → Forward must replace the error document.
+        let fixture = SessionFixture()
+        defer { fixture.close() }
+        fixture.session.openLink(fixture.a)
+        await fixture.source.waitForRequests(1)
+        fixture.source.fail(0, URLError(.cannotFindHost))
+        await fixture.wait { !fixture.session.isLoading }
+        let errorURL = try XCTUnwrap(fixture.session.activeWebDocumentURL)
+        await fixture.surface.waitForCompletedLoad(errorURL)
+        let errorDocument = try XCTUnwrap(fixture.surface.documents[errorURL])
+
+        let bytes = Data([0x00, 0xFF, 0x80, 0x41])
+        await fixture.load(fixture.b, mime: "application/pgp-keys", bytes: bytes)
+        let unsupportedURL = try XCTUnwrap(fixture.session.activeWebDocumentURL)
+        await fixture.surface.waitForCompletedLoad(unsupportedURL)
+        let unsupportedDocument = try XCTUnwrap(fixture.surface.documents[unsupportedURL])
+        XCTAssertNotEqual(unsupportedDocument, errorDocument)
+
+        fixture.session.goBack()
+        await fixture.source.waitForRequests(3)
+        fixture.source.fail(2, URLError(.cannotFindHost))
+        await fixture.wait { !fixture.session.isLoading }
+        let backURL = try XCTUnwrap(fixture.session.activeWebDocumentURL)
+        await fixture.surface.waitForCompletedLoad(backURL)
+        XCTAssertEqual(fixture.surface.documents[backURL], errorDocument)
+
+        fixture.session.goForward()
+        let forwardURL = try XCTUnwrap(fixture.session.activeWebDocumentURL)
+        await fixture.surface.waitForCompletedLoad(forwardURL)
+        XCTAssertEqual(fixture.surface.documents[forwardURL], unsupportedDocument)
+        XCTAssertNotEqual(forwardURL, backURL)
+        XCTAssertEqual(fixture.session.committedURL, fixture.b)
+        XCTAssertEqual(fixture.session.sourceBytes, bytes)
+        XCTAssertEqual(fixture.session.mimeType, "application/pgp-keys")
+        XCTAssertEqual(fixture.session.restorationState.history, [fixture.a, fixture.b])
+        XCTAssertFalse(fixture.session.canGoForward)
+        XCTAssertEqual(fixture.source.requestCount, 3)
+    }
+
+    @MainActor
+    func testForwardRestoresAuthenticatedUnsupportedNoticeWithoutRetainingBodyOrRefetching() async throws {
+        // Authenticated binary bodies are excluded from history; their generated notice still belongs to the visit.
+        let keychain = ClientCertificateKeychain(namespace: "history-test")
+        let descriptor = try keychain.create(ClientCertificateCreationRequest(
+            commonName: "History Test \(UUID().uuidString)", validUntil: Date().addingTimeInterval(86_400)
+        ))
+        defer { try? keychain.delete(id: descriptor.id) }
+        let identity = GeminiRetrievalIdentity(descriptor: descriptor, credential: try keychain.identity(for: descriptor.id))
+        let fixture = SessionFixture(identity: identity)
+        defer { fixture.close() }
+        fixture.session.openLink(fixture.a)
+        await fixture.source.waitForRequests(1)
+        fixture.source.fail(0, URLError(.cannotFindHost))
+        await fixture.wait { !fixture.session.isLoading }
+        let bytes = Data([0x00, 0xFF, 0x80, 0x41])
+        await fixture.load(fixture.b, mime: "application/octet-stream", bytes: bytes)
+        let liveURL = try XCTUnwrap(fixture.session.activeWebDocumentURL)
+        await fixture.surface.waitForCompletedLoad(liveURL)
+        let liveDocument = try XCTUnwrap(fixture.surface.documents[liveURL])
+        XCTAssertTrue(fixture.session.restorationState.cachedPages.isEmpty)
+        fixture.session.goBack()
+        await fixture.source.waitForRequests(3)
+        fixture.source.fail(2, URLError(.cannotFindHost))
+        await fixture.wait { fixture.session.committedURL == fixture.a && !fixture.session.isLoading }
+        fixture.session.goForward()
+        XCTAssertEqual(fixture.session.committedURL, fixture.b)
+        XCTAssertFalse(fixture.session.isLoading)
+        let forwardURL = try XCTUnwrap(fixture.session.activeWebDocumentURL)
+        await fixture.surface.waitForCompletedLoad(forwardURL)
+        XCTAssertEqual(fixture.surface.documents[forwardURL], liveDocument)
+        XCTAssertTrue(fixture.session.sourceBytes.isEmpty)
+        XCTAssertFalse(fixture.session.canSavePage)
+        XCTAssertTrue(fixture.session.restorationState.cachedPages.isEmpty)
+        XCTAssertEqual(fixture.session.pageSnapshot?.clientCertificate?.id, descriptor.id)
+        XCTAssertEqual(fixture.session.pageSnapshot?.byteCount, bytes.count)
+        XCTAssertEqual(fixture.session.mimeType, "application/octet-stream")
+        XCTAssertNil(fixture.session.pageSnapshot?.serverIdentity)
+        XCTAssertEqual(fixture.source.requestCount, 3)
+
+        fixture.session.prepareForClearing(.emptyCaches, since: nil)
+        fixture.session.finishClearing()
+        XCTAssertEqual(fixture.session.pageSnapshot?.byteCount, bytes.count,
+            "Clearing history snapshots must not change the displayed notice's response size")
+        fixture.session.goBack()
+        await fixture.source.waitForRequests(4)
+        fixture.source.fail(3, URLError(.cannotFindHost))
+        await fixture.wait { !fixture.session.isLoading }
+        fixture.session.goForward()
+        await fixture.source.waitForRequests(5)
+        XCTAssertTrue(fixture.session.isLoading, "Cleared notices must be retrieved again")
+        fixture.source.send(4, status: 20, meta: "application/octet-stream", chunks: [bytes])
+        await fixture.wait { !fixture.session.isLoading }
+        XCTAssertEqual(fixture.session.sourceBytes, bytes)
+    }
+
+    @MainActor
     func testRestoringMidHistoryKeepsForwardEntriesZoomAndScrollWithoutRequest() async throws {
         let fixture = SessionFixture()
         defer { fixture.close() }
@@ -535,13 +632,17 @@ private final class SessionFixture {
     let session: BrowserSession
     var visits: [(URL, String?)] = []
 
-    init(restoredState: RestoredTabState? = nil, loadsImages: Bool = false) {
+    init(restoredState: RestoredTabState? = nil, loadsImages: Bool = false,
+         identity: GeminiRetrievalIdentity<ClientTLSIdentity>? = nil) {
         let source = source
+        let authenticatedURL = b
         let retriever = GeminiResourceRetriever<ClientTLSIdentity>(
-            transportEvents: { target, identity, _, _ in
-                XCTAssertNil(identity)
+            transportEvents: { target, credential, _, _ in
+                if target.url == authenticatedURL, let identity {
+                    XCTAssertTrue(credential === identity.credential)
+                } else { XCTAssertNil(credential) }
                 return source.events(target)
-            }, cache: nil, resolveIdentity: { _ in nil }, authorizeTrust: { _, _ in true }
+            }, cache: nil, resolveIdentity: { $0 == authenticatedURL ? identity : nil }, authorizeTrust: { _, _ in true }
         )
         var services = BrowserSessionServices(preferences: {
             BrowserPreferences(sameCapsuleImageLoading: loadsImages ? .whenVisible : .off)

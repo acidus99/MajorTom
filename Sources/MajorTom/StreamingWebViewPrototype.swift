@@ -663,7 +663,7 @@ final class BrowserModel: ObservableObject {
         guard let snapshot = session.pageSnapshot else { return }
         let resourceURL = ViewSourceURL.unwrap(snapshot.url) ?? snapshot.url
         var information = PageInformation(url: snapshot.url, status: snapshot.status, meta: snapshot.meta,
-            byteCount: snapshot.body.count, mimeType: snapshot.mimeType, responseWasCached: snapshot.wasCached,
+            byteCount: snapshot.byteCount, mimeType: snapshot.mimeType, responseWasCached: snapshot.wasCached,
             responseReceivedAt: snapshot.receivedAt, identity: snapshot.serverIdentity, trusted: nil,
             clientCertificate: snapshot.clientCertificate,
             clientCertificateAssociation: snapshot.clientCertificate.flatMap { certificate in

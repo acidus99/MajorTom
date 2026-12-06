@@ -101,6 +101,14 @@ public final class BrowserSession: ObservableObject {
     /// position in each of them. Owned by Core so those rules can be tested without
     /// WebKit; see `NavigationState`.
     private var navigation = NavigationState()
+    /// Keep only the app's notice for authenticated unsupported responses. Their
+    /// original bodies remain excluded from Back/Forward storage.
+    private struct UnsupportedHistoryPage {
+        let mimeType: String
+        let byteCount: Int
+        let metadata: BrowserResponseMetadata
+    }
+    private var unsupportedHistoryPages: [BackForwardEntry.ID: UnsupportedHistoryPage] = [:]
     private var backForwardDebounceTask: Task<Void, Never>?
     private var backForwardWriteTask: Task<Void, Never>?
     private var browsingDataGeneration: UInt64 = 0
@@ -128,6 +136,7 @@ public final class BrowserSession: ObservableObject {
     )?
     private var hasStarted = false
     private var currentSourceBytes = Data()
+    private var currentNoticeByteCount: Int?
     private var currentMIMEType = ""
     private var currentCompletion = PageCompletionState.complete
     private var streamingBody: BrowserResponseBody?
@@ -180,7 +189,8 @@ public final class BrowserSession: ObservableObject {
     public var pageSnapshot: BrowserPageSnapshot? {
         guard let url = committedURL, let entryID = navigation.currentEntryID else { return nil }
         return BrowserPageSnapshot(entryID: entryID, url: url, title: title, documentTitle: documentTitle,
-            mimeType: currentMIMEType, body: currentSourceBytes, completion: currentCompletion,
+            mimeType: currentMIMEType, body: currentSourceBytes,
+            byteCount: currentNoticeByteCount ?? currentSourceBytes.count, completion: currentCompletion,
             status: responseStatus, meta: responseMeta, wasCached: responseWasCached,
             receivedAt: responseReceivedAt, serverIdentity: serverIdentity, clientCertificate: usedClientCertificate)
     }
@@ -517,6 +527,7 @@ public final class BrowserSession: ObservableObject {
         let requests = [navigationTask, faviconTask, slowDownTask].compactMap { $0 } + Array(imageTasks.values)
         stop()
         cancelHistoryPreview()
+        unsupportedHistoryPages.removeAll()
         activeWebDocumentURL = nil
         presentation.invalidateDocument()
         let task = Task {
@@ -607,6 +618,7 @@ public final class BrowserSession: ObservableObject {
         backForwardDebounceTask = nil
         isClearingBrowsingData = true
         currentResponseCanBeCached = false
+        unsupportedHistoryPages.removeAll()
         navigation.recordCurrentAccess()
         navigation.clearBrowsingData(action, since: cutoff)
         favicon = navigation.currentEntry?.favicon
@@ -827,6 +839,14 @@ public final class BrowserSession: ObservableObject {
         if let cached = cachedPage(for: url) {
             browserNavigationLogger.notice("navigateHistory route=hot-cache bytes=\(cached.body.count)")
             displayCachedPage(cached)
+            return
+        }
+        if let entryID = navigation.currentEntryID, let page = unsupportedHistoryPages[entryID] {
+            beginNavigation(disposition: .traversal)
+            var metadata = page.metadata
+            metadata.wasCached = true
+            showUnsupportedContent(mimeType: page.mimeType, byteCount: page.byteCount,
+                url: url, disposition: .traversal, responseMetadata: metadata)
             return
         }
         if let entryID = navigation.currentEntryID, let backForwardCache {
@@ -1127,13 +1147,8 @@ public final class BrowserSession: ObservableObject {
                         displayedSuccessfulContent = true
                         showImagePage(data: sourceBytes, mimeType: mimeType, url: target.url, disposition: disposition, responseMetadata: responseMetadata)
                     } else {
-                        showGeneratedPage(
-                            title: "Unsupported Content",
-                            message: "Major Tom cannot display this response type yet. No file was downloaded.",
-                            details: "\(mimeType.isEmpty ? header.meta : mimeType)\n\(sourceBytes.count) bytes",
-                            url: target.url,
-                            disposition: disposition, responseMetadata: responseMetadata
-                        )
+                        showUnsupportedContent(mimeType: mimeType, byteCount: sourceBytes.count,
+                            url: target.url, disposition: disposition, responseMetadata: responseMetadata)
                     }
                     isLoading = false
                     currentSourceBytes = sourceBytes
@@ -1360,6 +1375,23 @@ public final class BrowserSession: ObservableObject {
         navigationTask = nil
     }
 
+    private func showUnsupportedContent(mimeType: String, byteCount: Int, url: URL,
+                                        disposition: HistoryDisposition, responseMetadata: BrowserResponseMetadata?) {
+        showGeneratedPage(title: "Unsupported Content",
+            message: "Major Tom cannot display this response type yet. No file was downloaded.",
+            details: "\(mimeType.isEmpty ? responseMetadata?.meta ?? "" : mimeType)\n\(byteCount) bytes",
+            url: url, disposition: disposition, responseMetadata: responseMetadata)
+        currentMIMEType = mimeType
+        currentNoticeByteCount = byteCount
+        if currentResponseCanBeCached, !isClearingBrowsingData,
+           var metadata = responseMetadata, metadata.clientCertificate != nil,
+           let entryID = navigation.currentEntryID {
+            metadata.serverIdentity = nil
+            unsupportedHistoryPages[entryID] = UnsupportedHistoryPage(
+                mimeType: mimeType, byteCount: byteCount, metadata: metadata)
+        }
+    }
+
     private func showImagePage(data: Data, mimeType: String, url: URL, disposition: HistoryDisposition,
                                responseMetadata: BrowserResponseMetadata? = nil) {
         renderResponse(data, mimeType: mimeType, at: url)
@@ -1367,6 +1399,7 @@ public final class BrowserSession: ObservableObject {
     }
 
     private func commit(_ url: URL, disposition: HistoryDisposition, responseMetadata: BrowserResponseMetadata? = nil) {
+        currentNoticeByteCount = nil
         applyResponseMetadata(responseMetadata)
         committedURL = url
         title = displayTitle(for: url)
@@ -1380,6 +1413,11 @@ public final class BrowserSession: ObservableObject {
             isRestoringHistoryScroll = false
         }
         navigation.commit(url, disposition: NavigationState.Disposition(disposition))
+        if let entryID = navigation.currentEntryID { unsupportedHistoryPages[entryID] = nil }
+        if disposition == .new {
+            let retainedIDs = Set(navigation.entries.map(\.id))
+            unsupportedHistoryPages = unsupportedHistoryPages.filter { retainedIDs.contains($0.key) }
+        }
         updateNavigationAvailability()
     }
 
@@ -1865,6 +1903,7 @@ public final class BrowserSession: ObservableObject {
     }
 
     private func beginDocument(at sourceURL: URL) -> AsyncThrowingStream<Data, any Error>.Continuation {
+        currentNoticeByteCount = nil
         updateHoveredLink(nil)
         imageTasks.values.forEach { $0.cancel() }
         imageTasks.removeAll()

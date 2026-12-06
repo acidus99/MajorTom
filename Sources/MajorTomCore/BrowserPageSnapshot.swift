@@ -9,6 +9,8 @@ public struct BrowserPageSnapshot: Sendable {
     public let documentTitle: String?
     public let mimeType: String
     public let body: Data
+    /// The received size can outlive an authenticated body when history replays only an app-generated notice.
+    public let byteCount: Int
     public let completion: PageCompletionState
     public let status: Int?
     public let meta: String
