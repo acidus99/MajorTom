@@ -1,39 +1,94 @@
-Highest priority first within each section. The human chooses the next task;
-agents may suggest Features or Bugs. Unverified reports need reproduction.
+Related work is grouped within Features and Bugs. The human chooses the next task;
+agents may suggest items. Unverified reports need reproduction. Exploratory features
+remain ideas for discussion, not approved implementation work.
 
-## Features
+# Features
+
+## Release, Distribution, and Support
 
 - Release Build Optimization - Optimize release builds for size, preserve matching debug symbols for crash diagnosis, and ensure the test suite runs in release configuration.
+- Automatic Updates - Add Sparkle updates for direct distribution outside the Mac App Store.
+- Mac App Store Preparation - Prepare the app structure, sandbox permissions, entitlements, signing, and packaging for Mac App Store distribution.
+- Mac App Store Release - Prepare the store listing, privacy information, review materials, and submission; release after distribution preparation and verification.
 - Report a Problem - Add Help > Report a Problem… to collect app/system information and relevant logs, let the user review the collected information, and export a diagnostic bundle without browsing content or secrets.
+
+## iOS and iPadOS
+
+- iOS and iPadOS Versions - Bring Major Tom to iPhone and iPad with native navigation, reading, tabs, and platform-appropriate window behavior.
+
+## Reading and Appearance
+
 - Reading Improvements - Improve plain-text presentation and actions for unsupported non-text content; agree on examples first.
+- Markdown Support - Render Markdown content while preserving original source bytes for View Source and saved output.
+- Audio Playback - Play audio linked from capsule pages with native playback controls.
 - Local Translation - Explore macOS APIs and Always Translate. Test: gemini://ploum.net/2026-08-03-offpunk_manifesto.gmi
 - Theme Management - Import CSS themes through the picker.
-- Tab Commands - Review Safari-style commands such as Close Tabs to the Right; identify remaining gaps.
+- Site-Specific Settings - Allow per-site themes, automatic image loading, and other applicable settings; agree on scope and inheritance from global settings.
 - Outline - Navigate headings in a collapsible or floating panel.
+- Ordered Lists - Conservative recognition without altering source.
+- Pull link icons / emoji out into left margin?
+- Page Outline view (floating?)
+- Binary Source View - A hex viewer, possibly an editor; discuss whether editing belongs in a browser.
+
+
+
+## Navigation and Bookmarks
+
+- Tab Commands - Review Safari-style commands such as Close Tabs to the Right; identify remaining gaps.
 - Bookmarks Import - A generic import format alongside Lagrange and Alhena.
+- Lagrange Sync Server Import - Import user data from a Lagrange sync server; agree on authentication, decryption, and which data to import.
 - Favorites Discoverability - Decide whether the first bookmark should reveal the Favorites Bar.
 - Connection Feedback - Use the lower-right status area for connection progress; clear it when loaded and preserve link previews.
-- Offline Browsing - Deliberate access to retained content beyond Back/Forward.
-- Subscriptions and Feeds - Page subscriptions, a feeds view, and Atom/RSS presented as a gemlog.
-- Titan Support - Discuss upload workflows, identity handling, and confirmation.
-- Ordered Lists - Conservative recognition without altering source.
-
-## Bugs
-
-- Can't drag bookmarks on the favorites bar.
-- Cloud Sync Release Gate - Two signed Macs: push, fresh fetch/reconnect, legacy import, delete-wins, offline edits/sign-out/account switching, Cloud Tabs, KVS, and Keychain arrival order.
-- Unsupported-Content History - Back/Forward can leave the wrong content displayed. Test: gemini://jsreed5.org/about/contact/publickey.pgp
-- Accessibility Audit - Check primary actions with keyboard and VoiceOver, focus order, labels, and state; fix confirmed failures.
-- Proxy Failures - Give useful recovery guidance when the configured HTTP proxy is unreachable.
-- Error Pages - Identify and fix unclear failure/recovery interactions using specific examples.
-- Certificate Manager Targeting - Unverified: opening from Settings/About, or with no browser window, can fail.
-- Dock Reopening - Unverified: clicking the Dock icon with no windows creates two; also check last-window quit behavior.
-- Close Tab Menu - Unverified: reported missing File > Close Tab; check visibility, selected-tab targeting, and Option variants.
-
-## Crazy Ideas
-
 - Capsule Map - A structural/tree view; explore the source of its data and its purpose.
 - WARC - Cache export or archival storage; identify a concrete use case.
-- Binary Source View - A hex viewer, possibly an editor; discuss whether editing belongs in a browser.
+
+## Offline Reading and Subscriptions
+
+- Offline Browsing - Deliberate access to retained content beyond Back/Forward.
+- Subscriptions and Feeds - Page subscriptions, a feeds view, and Atom/RSS presented as a gemlog.
+
+## Books and Archives
+
+- Gempub Support - Open and read Gempub books with chapter navigation and remembered reading position.
+- ZIP Support - Browse ZIP contents and open supported documents and images, including relative links between archive entries.
+- Other Archive Formats - Explore whether formats beyond ZIP serve a concrete reading use case; ZIP alone may be sufficient.
+
+## Publishing
+
+- Titan Support - Discuss upload workflows, identity handling, and confirmation.
+
+## Exploratory: Navigation and Archiving
+
+
+## Exploratory: Mascot and Game
+
 - Astronaut Mascot - A pixel astronaut with expressions for error screens.
 - Offline Game - An astronaut runner with UFOs and rocks.
+
+# Bugs
+
+## Data Import
+
+- Lagrange 2 Import Compatibility - Current Lagrange 2 exports are rejected by the importer's version check; support the current export formats while retaining compatibility with older exports.
+
+## Bookmarks, Tabs, and Windows
+
+- Favorites Bar Dragging - Can't drag bookmarks on the Favorites Bar.
+- Unsupported-Content History - Back/Forward can leave the wrong content displayed. Test: gemini://jsreed5.org/about/contact/publickey.pgp
+- Dock Reopening - Unverified: clicking the Dock icon with no windows creates two; also check last-window quit behavior.
+- Close Tab Menu - Unverified: reported missing File > Close Tab; check visibility, selected-tab targeting, and Option variants.
+- Weird tabs button hovering off of UI
+
+## Connections and Error Recovery
+
+- Proxy Failures - Give useful recovery guidance when the configured HTTP proxy is unreachable.
+- Error Pages - Identify and fix unclear failure/recovery interactions using specific examples.
+
+## Certificates and Sync Verification
+
+- Cloud Sync Release Gate - Two signed Macs: push, fresh fetch/reconnect, legacy import, delete-wins, offline edits/sign-out/account switching, Cloud Tabs, KVS, and Keychain arrival order.
+- Certificate Manager Targeting - Unverified: opening from Settings/About, or with no browser window, can fail.
+
+## Accessibility Verification
+
+- Accessibility Audit - Check primary actions with keyboard and VoiceOver, focus order, labels, and state; fix confirmed failures.
