@@ -66,23 +66,13 @@ public struct ContentTheme: Equatable, Identifiable, Sendable {
     public init(id: String, css: String) throws {
         // Only the leading CSS comment is metadata. A capsule-like @name in a CSS
         // string, declaration, or later comment must never change the catalog entry.
-        let source = css.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{feff}")))
-        guard source.hasPrefix("/*"), let end = source.range(of: "*/") else {
+        let parsed = ContentThemeMetadata(css)
+        guard parsed.hasLeadingComment else {
             throw ThemeError.invalidMetadata("A theme must start with a CSS comment containing @name.")
         }
-        var fields: [String: String] = [:]
-        for line in source[source.index(source.startIndex, offsetBy: 2)..<end.lowerBound].split(whereSeparator: \.isNewline) {
-            var field = line.trimmingCharacters(in: .whitespaces)
-            // Accept the colon spelling too, while authoring resources use @family Name.
-            if field.hasPrefix("@family:") { field = "@family " + field.dropFirst("@family:".count) }
-            guard field.hasPrefix("@") else { continue }
-            let parts = field.dropFirst().split(maxSplits: 1, whereSeparator: \.isWhitespace)
-            guard parts.count == 2 else { continue }
-            let key = String(parts[0])
-            guard fields[key] == nil else {
-                throw ThemeError.invalidMetadata("Duplicate @\(key) field.")
-            }
-            fields[key] = parts[1].trimmingCharacters(in: .whitespaces)
+        let fields = parsed.fields
+        if let key = parsed.duplicates.sorted().first {
+            throw ThemeError.invalidMetadata("Duplicate @\(key) field.")
         }
         guard let name = fields["name"], !name.isEmpty else {
             throw ThemeError.invalidMetadata("A theme needs @name.")

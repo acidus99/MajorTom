@@ -24,6 +24,7 @@ struct ContentThemeFamilyPickerView: View {
     @State private var darkHTML: String?
     @State private var previewError: String?
     @State private var previewedIdentity: String?
+    @State private var showsImport = false
 
     private var selectedFamily: ContentThemeFamily? {
         themes.families.first { $0.id == selection.familyID }
@@ -67,6 +68,8 @@ struct ContentThemeFamilyPickerView: View {
                         .padding([.top, .horizontal])
                 }
                 HStack {
+                    Button("Import Theme…") { showsImport = true }
+                        .help("Import a Major Tom CSS theme and check its requirements.")
                     Button("Open Themes Folder…") { themes.openCustomThemesInFinder() }
                         .help("Open the custom themes folder in Finder.")
                     Spacer()
@@ -82,6 +85,13 @@ struct ContentThemeFamilyPickerView: View {
         .navigationTitle("Choose Theme Family")
         .preferredColorScheme(applicationColorScheme)
         .task(id: previewIdentity) { await refreshPreviews() }
+        .sheet(isPresented: $showsImport) {
+            ContentThemeImportSheet(themes: themes) { theme in
+                if let family = themes.families.first(where: { $0.lightTheme == theme.id || $0.darkTheme == theme.id }) {
+                    selection.familyID = family.id
+                }
+            }
+        }
         .onChange(of: themes.families) { _, current in
             if !current.contains(where: { $0.id == selection.familyID }) { selection.prepare() }
         }

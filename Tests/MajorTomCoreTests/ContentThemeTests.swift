@@ -282,14 +282,15 @@ final class ContentThemeTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let first = try ContentThemeAuthoring.create(in: directory, name: "../Night:Sky", appearance: .dark)
         let bytes = try Data(contentsOf: first)
-        let second = try ContentThemeAuthoring.create(in: directory, name: "../Night:Sky", appearance: .light)
+        XCTAssertThrowsError(try ContentThemeAuthoring.create(in: directory, name: "../Night:Sky", appearance: .dark))
+        let second = try ContentThemeAuthoring.create(in: directory, name: "../Night/Sky", appearance: .light)
         XCTAssertEqual(first.deletingLastPathComponent().standardizedFileURL, directory.standardizedFileURL)
         XCTAssertNotEqual(first, second)
         XCTAssertEqual(try Data(contentsOf: first), bytes)
         let result = try ContentTheme.loadCustomThemes(in: directory)
         XCTAssertEqual(result.themes.count, 2)
         XCTAssertTrue(result.errors.isEmpty)
-        XCTAssertEqual(Set(result.themes.map(\.name)), ["../Night:Sky"])
+        XCTAssertEqual(Set(result.themes.map(\.name)), ["../Night:Sky", "../Night/Sky"])
         for name in ["", "Injected\n@appearance both", "Line\u{2028}Break", "Name */ body {}", String(repeating: "a", count: 181)] {
             XCTAssertThrowsError(try ContentThemeAuthoring.create(in: directory, name: name, appearance: .dark))
         }

@@ -22,7 +22,6 @@ remain ideas for discussion, not approved implementation work.
 - Markdown Support - Render Markdown content while preserving original source bytes for View Source and saved output.
 - Audio Playback - Play audio linked from capsule pages with native playback controls.
 - Local Translation - Explore macOS APIs and Always Translate. Test: gemini://ploum.net/2026-08-03-offpunk_manifesto.gmi
-- Theme Management - Import CSS themes through the picker.
 - Site-Specific Settings - Allow per-site themes, automatic image loading, and other applicable settings; agree on scope and inheritance from global settings.
 - Outline - Navigate headings in a collapsible or floating panel.
 - Ordered Lists - Conservative recognition without altering source.

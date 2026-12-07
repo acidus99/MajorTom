@@ -67,11 +67,27 @@ Folder provides access in Finder.
 
 Saved edits update previews and pages already using the theme. Cancelling a picker
 does not undo file creation or external edits. Renaming a display name preserves
-selection. Built-in and custom themes with identical names remain distinct.
+selection.
 
 Imported themes credit their original creator or project and describe Acidus's
 adaptation. Original Major Tom themes credit Acidus. Descriptions convey the theme's
 feel and identify its source without presenting an adaptation as an official variant.
+
+## Importing themes
+
+Import Theme in either picker adds a CSS file to Custom, preserves its content and
+attribution, and never replaces an existing file. Validation explains unmet
+requirements before import. Importing does not change the active reading theme.
+
+Imports require basic CSS structure, nonempty `@name`, `@appearance`, and `@description`
+metadata, and the five palette variables shown in the starters. Appearance must be
+`light`, `dark`, or `both`. Color values are not validated.
+
+Creating, copying, and importing themes cannot reuse a name for overlapping
+appearances, including built-ins. The same name may have one Light and one Dark
+theme; `both` reserves both appearances. Name comparisons ignore capitalization and
+surrounding whitespace. Conflicting external edits are reported while the last
+accepted version remains active.
 
 ## Missing choices and guarantees
 

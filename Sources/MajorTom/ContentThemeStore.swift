@@ -25,6 +25,7 @@ final class ContentThemeStore: ObservableObject {
     private var pendingSelection: (theme: ContentTheme, appearance: ContentThemeAppearance)?
     private var hasLoadedCatalog = false
     private var catalogError: String?
+    private var customFilesToWatch: [URL] = []
 
     init(settings: BrowserSettingsStore, directory: URL?) {
         self.settings = settings
@@ -51,8 +52,31 @@ final class ContentThemeStore: ObservableObject {
 
     func createTheme(name: String, appearance: ContentThemeAppearance, copying original: ContentTheme?) async throws -> ContentTheme {
         guard let directory else { throw CocoaError(.fileNoSuchFile) }
+        let reservedThemes = themes
         let url = try await Task.detached(priority: .utility) {
-            try ContentThemeAuthoring.create(in: directory, name: name, appearance: appearance, copying: original)
+            try ContentThemeAuthoring.create(in: directory, name: name, appearance: appearance, copying: original, reservedThemes: reservedThemes)
+        }.value
+        reloadThemes()
+        await waitForCatalog()
+        guard let theme = themes.first(where: { $0.id == "custom/" + url.lastPathComponent }) else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        return theme
+    }
+
+    func inspectTheme(at url: URL) async throws -> ContentThemeImport.Candidate {
+        guard let directory else { throw CocoaError(.fileNoSuchFile) }
+        let reservedThemes = themes
+        return try await Task.detached(priority: .userInitiated) {
+            try ContentThemeImport.inspect(url, in: directory, reservedThemes: reservedThemes)
+        }.value
+    }
+
+    func importTheme(_ candidate: ContentThemeImport.Candidate) async throws -> ContentTheme {
+        guard let directory else { throw CocoaError(.fileNoSuchFile) }
+        let reservedThemes = themes
+        let url = try await Task.detached(priority: .utility) {
+            try ContentThemeAuthoring.importTheme(candidate, in: directory, reservedThemes: reservedThemes)
         }.value
         reloadThemes()
         await waitForCatalog()
@@ -90,10 +114,12 @@ final class ContentThemeStore: ObservableObject {
         catalogGeneration += 1
         catalogTask?.cancel()
         let directory = directory
+        let previous = themes
         catalogTask = Task { @MainActor [weak self] in
             let catalog = await Task.detached(priority: .utility) {
                 var themes: [ContentTheme] = []
                 var errors: [String] = []
+                var customFiles: [URL] = []
                 do {
                     let bundled = try ContentTheme.loadBundledThemes(in: ContentTheme.bundledDirectory)
                     themes += bundled.themes
@@ -105,15 +131,21 @@ final class ContentThemeStore: ObservableObject {
                     let custom = try ContentTheme.loadCustomThemes(in: directory)
                     themes += custom.themes
                     errors += custom.errors
+                    customFiles = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+                        .filter { $0.pathExtension.lowercased() == "css" }
                 } catch { errors.append(error.localizedDescription) }
+                let unique = ContentThemeCatalog.enforcingUniqueNames(in: themes, previous: previous)
+                themes = unique.themes
+                errors += unique.errors
                 let familyCatalog = ContentThemeFamily.catalog(in: themes)
                 errors += familyCatalog.errors
-                return (themes: themes, families: familyCatalog.families, errors: errors)
+                return (themes: themes, families: familyCatalog.families, errors: errors, customFiles: customFiles)
             }.value
             guard let self, !Task.isCancelled else { return }
             hasLoadedCatalog = true
             themes = catalog.themes
             families = catalog.families
+            customFilesToWatch = catalog.customFiles
             catalogError = catalog.errors.isEmpty ? nil : catalog.errors.joined(separator: "\n")
             error = catalogError
             watchThemes()
@@ -132,7 +164,9 @@ final class ContentThemeStore: ObservableObject {
             let root = theme.isCustom ? directory : ContentTheme.bundledDirectory
             if let root { urls.append(root.appendingPathComponent((theme.id as NSString).lastPathComponent)) }
         }
-        for url in urls {
+        // Rejected files need watching too, so fixing an in-place save reloads them.
+        urls += customFilesToWatch
+        for url in Set(urls) {
             let descriptor = open(url.path, O_EVTONLY)
             guard descriptor >= 0 else { continue }
             let source = DispatchSource.makeFileSystemObjectSource(

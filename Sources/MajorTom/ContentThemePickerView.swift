@@ -27,6 +27,7 @@ struct ContentThemePickerView: View {
     @ObservedObject private var themes = ApplicationServices.themes
     @ObservedObject private var settings = ApplicationServices.settings
     @State private var creation: ThemeCreation?
+    @State private var showsImport = false
     @State private var actionError: String?
     @State private var previewHTML: String?
     @State private var previewError: String?
@@ -65,6 +66,8 @@ struct ContentThemePickerView: View {
                     .padding([.top, .horizontal])
             }
             HStack {
+                Button("Import Theme…") { showsImport = true }
+                    .help("Import a Major Tom CSS theme and check its requirements.")
                 Button("Create Theme…") {
                     creation = ThemeCreation(original: nil, name: "Untitled Theme")
                 }
@@ -78,8 +81,15 @@ struct ContentThemePickerView: View {
                     }
                 }
                 .disabled(selectedTheme == nil)
-                Button("Open Themes Folder…") { themes.openCustomThemesInFinder() }
-                    .help("Open the custom themes folder in Finder.")
+                Menu {
+                    Button("Open Themes Folder…") { themes.openCustomThemesInFinder() }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .accessibilityLabel("More Theme Actions")
+                .help("More theme actions, including opening the Themes folder.")
                 Spacer()
                 Button("Cancel") { dismissWindow(id: "content-themes") }
                     .keyboardShortcut(.cancelAction)
@@ -101,6 +111,9 @@ struct ContentThemePickerView: View {
             selection.prepare(for: selection.slot)
         }
         .task(id: previewIdentity) { await refreshPreview() }
+        .sheet(isPresented: $showsImport) {
+            ContentThemeImportSheet(themes: themes) { selection.themeID = $0.id }
+        }
         .sheet(item: $creation) { request in
             ThemeNameSheet(
                 suggestedName: request.name, appearance: selection.slot, showsTemplatePicker: request.original == nil
@@ -257,7 +270,7 @@ private struct ThemeNameSheet: View {
                 .help("Choose the light or dark starting palette for the new theme.")
                 .disabled(isCreating)
             }
-            Text("The CSS file will open in your default editor. Saved changes update its preview and any tabs already using it.")
+            Text("A name may have one light and one dark theme. A theme supporting both reserves both appearances. Names cannot collide with installed themes for the same appearance, even with different capitalization or surrounding whitespace. The file opens in your default editor; saved changes update its preview and tabs using it. Conflicting edits keep the last accepted version active.")
                 .font(.callout).foregroundStyle(.secondary)
             if let error { Text(error).foregroundStyle(.red).font(.callout) }
             HStack {
