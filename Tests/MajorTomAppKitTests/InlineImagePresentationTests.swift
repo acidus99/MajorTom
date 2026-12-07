@@ -224,6 +224,10 @@ final class InlineImagePresentationTests: XCTestCase {
             XCTAssertEqual(values["focused"] as? Bool, true)
             XCTAssertEqual(values["navigates"] as? Bool, true)
             XCTAssertEqual(values["href"] as? String, "gemini://example.invalid/image-0.png")
+            try await document.wait { document.cancelledNavigations.count == 1 }
+            XCTAssertEqual(document.cancelledNavigations.map(\.absoluteString), ["gemini://example.invalid/image-0.png"],
+                "Ordinary navigation must reach the test delegate without opening the system’s Gemini handler")
+            XCTAssertEqual(document.view.url?.absoluteString, "about:blank", "The fixture must remain loaded")
             XCTAssertEqual(document.messages.count, 1, "A failed autoload must not intercept a click to retry")
             _ = try await document.js("window.majorTomSetImageState('image-0', 'pending')")
             let failed = try await document.js("document.getElementById('image-0').classList.contains('is-image-failed')") as? Bool
@@ -370,6 +374,7 @@ private final class ImageTestDocument: NSObject, WKNavigationDelegate {
     let view: WKWebView
     let resources = ImageTestResources()
     var messages: [[String: String]] = []
+    var cancelledNavigations: [URL] = []
     private var continuation: CheckedContinuation<Void, any Error>?
 
     init(hidden: Bool = false) {
@@ -447,6 +452,14 @@ private final class ImageTestDocument: NSObject, WKNavigationDelegate {
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         continuation?.resume(); continuation = nil
+    }
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
+        // Only load the local HTML fixture. WebKit otherwise hands Gemini links
+        // to the system handler, launching the installed app during tests.
+        if navigationAction.navigationType == .other,
+           navigationAction.request.url?.absoluteString == "about:blank" { return .allow }
+        if let url = navigationAction.request.url { cancelledNavigations.append(url) }
+        return .cancel
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
         continuation?.resume(throwing: error); continuation = nil
