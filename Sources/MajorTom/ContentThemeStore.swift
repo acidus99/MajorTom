@@ -53,8 +53,9 @@ final class ContentThemeStore: ObservableObject {
     func createTheme(name: String, appearance: ContentThemeAppearance, copying original: ContentTheme?) async throws -> ContentTheme {
         guard let directory else { throw CocoaError(.fileNoSuchFile) }
         let reservedThemes = themes
+        let author = original == nil ? newThemeAuthor : nil
         let url = try await Task.detached(priority: .utility) {
-            try ContentThemeAuthoring.create(in: directory, name: name, appearance: appearance, copying: original, reservedThemes: reservedThemes)
+            try ContentThemeAuthoring.create(in: directory, name: name, appearance: appearance, author: author, copying: original, reservedThemes: reservedThemes)
         }.value
         reloadThemes()
         await waitForCatalog()
@@ -64,12 +65,43 @@ final class ContentThemeStore: ObservableObject {
         return theme
     }
 
+    private var newThemeAuthor: String {
+        let user = ProcessInfo.processInfo
+        return "\(user.fullUserName) (\(user.userName))"
+    }
+
     func inspectTheme(at url: URL) async throws -> ContentThemeImport.Candidate {
         guard let directory else { throw CocoaError(.fileNoSuchFile) }
         let reservedThemes = themes
         return try await Task.detached(priority: .userInitiated) {
             try ContentThemeImport.inspect(url, in: directory, reservedThemes: reservedThemes)
         }.value
+    }
+
+    func createThemeFamily(name: String, copying original: ContentThemeFamily? = nil) async throws -> (family: ContentThemeFamily, members: [ContentTheme]) {
+        guard let directory else { throw CocoaError(.fileNoSuchFile) }
+        let reservedThemes = themes
+        let author = original == nil ? newThemeAuthor : nil
+        let originals: [ContentTheme]?
+        if let original {
+            guard let light = themes.first(where: { $0.id == original.lightTheme }),
+                  let dark = themes.first(where: { $0.id == original.darkTheme }) else {
+                throw ContentThemeAuthoring.AuthoringError.incompleteFamily
+            }
+            originals = [light, dark]
+        } else {
+            originals = nil
+        }
+        let urls = try await Task.detached(priority: .utility) {
+            try ContentThemeAuthoring.createFamily(in: directory, name: name, author: author, copying: originals, reservedThemes: reservedThemes)
+        }.value
+        reloadThemes()
+        await waitForCatalog()
+        let ids = urls.map { "custom/" + $0.lastPathComponent }
+        guard let family = families.first(where: { ids.contains($0.lightTheme) && ids.contains($0.darkTheme) }) else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        return (family, ids.compactMap { id in themes.first { $0.id == id } })
     }
 
     func importTheme(_ candidate: ContentThemeImport.Candidate) async throws -> ContentTheme {
@@ -87,10 +119,77 @@ final class ContentThemeStore: ObservableObject {
     }
 
     func openInEditor(_ theme: ContentTheme) throws {
-        guard theme.isCustom, let directory,
-              themes.contains(where: { $0.id == theme.id }) else { throw CocoaError(.fileNoSuchFile) }
-        let url = directory.appendingPathComponent(String(theme.id.dropFirst("custom/".count)))
-        guard NSWorkspace.shared.open(url) else { throw CocoaError(.fileReadUnknown) }
+        try openInEditor(customFileURLs(for: [theme]))
+    }
+
+    func openInEditor(_ family: ContentThemeFamily) throws {
+        try openInEditor(customFileURLs(for: members(of: family)))
+    }
+
+    func revealInFinder(_ theme: ContentTheme) throws {
+        NSWorkspace.shared.activateFileViewerSelecting(try customFileURLs(for: [theme]))
+    }
+
+    func revealInFinder(_ family: ContentThemeFamily) throws {
+        NSWorkspace.shared.activateFileViewerSelecting(try customFileURLs(for: members(of: family)))
+    }
+
+    func moveToTrash(_ theme: ContentTheme) async throws {
+        try await moveToTrash(customFileURLs(for: [theme]))
+    }
+
+    func moveToTrash(_ family: ContentThemeFamily) async throws {
+        try await moveToTrash(customFileURLs(for: members(of: family)))
+    }
+
+    private func members(of family: ContentThemeFamily) throws -> [ContentTheme] {
+        guard family.isCustom, families.contains(family),
+              let light = themes.first(where: { $0.id == family.lightTheme }),
+              let dark = themes.first(where: { $0.id == family.darkTheme }) else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        return [light, dark]
+    }
+
+    private func customFileURLs(for requested: [ContentTheme]) throws -> [URL] {
+        guard let directory else { throw CocoaError(.fileNoSuchFile) }
+        return try requested.map { theme in
+            guard theme.isCustom, themes.contains(where: { $0.id == theme.id }) else {
+                throw CocoaError(.fileNoSuchFile)
+            }
+            let filename = String(theme.id.dropFirst("custom/".count))
+            guard !filename.isEmpty, (filename as NSString).lastPathComponent == filename else {
+                throw CocoaError(.fileNoSuchFile)
+            }
+            let url = directory.appendingPathComponent(filename)
+            let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            guard values.isRegularFile == true, values.isSymbolicLink != true else {
+                throw CocoaError(.fileReadNoPermission)
+            }
+            return url
+        }
+    }
+
+    private func openInEditor(_ urls: [URL]) throws {
+        var failed = false
+        for url in urls {
+            if !NSWorkspace.shared.open(url) { failed = true }
+        }
+        if failed { throw CocoaError(.fileReadUnknown) }
+    }
+
+    private func moveToTrash(_ urls: [URL]) async throws {
+        // Finder may move only some files before reporting an error. Always reload
+        // the actual files so incomplete families and saved selections are repaired.
+        let result = await withCheckedContinuation { continuation in
+            NSWorkspace.shared.recycle(urls) { moved, error in
+                continuation.resume(returning: (moved.count, error))
+            }
+        }
+        reloadThemes()
+        await waitForCatalog()
+        if let error = result.1 { throw error }
+        guard result.0 == urls.count else { throw CocoaError(.fileWriteUnknown) }
     }
 
     func waitUntilReady() async {

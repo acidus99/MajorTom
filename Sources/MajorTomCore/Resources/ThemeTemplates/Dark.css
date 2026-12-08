@@ -5,7 +5,7 @@
 */
 
 /* 1. PALETTE — change these five colors to make this theme your own.
-   You can add @author Your Name to the metadata above. */
+   Set @author in the metadata above to change the author credit. */
 :root {
   --background: #202326;
   --text: #e8e6e1;

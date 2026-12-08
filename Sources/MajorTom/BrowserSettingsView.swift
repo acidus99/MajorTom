@@ -11,6 +11,7 @@ struct BrowserSettingsView: View {
     @State private var themeRadioGroup = ContentThemeRadioGroup()
     @State private var isDefaultGeminiBrowser = false
     @State private var defaultBrowserError: String?
+    @State private var showsThemeImport = false
 
     var body: some View {
         TabView {
@@ -168,6 +169,10 @@ struct BrowserSettingsView: View {
                     }
                     .padding(.leading, 22)
                 }
+                HStack {
+                    Button("Import Theme…") { showsThemeImport = true }
+                    Button("Open Themes Folder…") { themes.openCustomThemesInFinder() }
+                }
                 if let error = themes.error {
                     Text(error)
                         .font(.callout).foregroundStyle(.secondary)
@@ -183,6 +188,9 @@ struct BrowserSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .sheet(isPresented: $showsThemeImport) {
+            ContentThemeImportSheet(themes: themes) { _ in }
+        }
     }
 
     private func settingLabel(_ title: String, description: String) -> some View {

@@ -28,30 +28,42 @@ struct ContentThemePreviewPane: View {
     let html: String?
     let error: String?
     let appearance: ContentThemeAppearance
+    var copyTheme: ((ContentTheme) -> Void)? = nil
+    var editTheme: ((ContentTheme) -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let theme {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(theme.label).font(.title2)
-                    Text(theme.metadata["author"].map { "By \($0)" } ?? "Author not specified")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                    if let description = theme.metadata["description"] {
-                        Text(description).foregroundStyle(.secondary)
-                    }
-                    if let source = theme.sourceURL {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text("Source:").foregroundStyle(.secondary)
-                            Link(source.absoluteString, destination: source)
-                                .lineLimit(1).truncationMode(.middle)
-                                .help(source.absoluteString)
-                                .accessibilityLabel("Theme source")
-                                .accessibilityValue(source.absoluteString)
+                HStack(alignment: .firstTextBaseline, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(theme.label).font(.title2)
+                        Text(theme.metadata["author"].map { "By \($0)" } ?? "Author not specified")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                        if let description = theme.metadata["description"] {
+                            Text(description).foregroundStyle(.secondary)
                         }
-                        .font(.subheadline)
+                        if let source = theme.sourceURL {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text("Source:").foregroundStyle(.secondary)
+                                Link(source.absoluteString, destination: source)
+                                    .lineLimit(1).truncationMode(.middle)
+                                    .help(source.absoluteString)
+                                    .accessibilityLabel("Theme source")
+                                    .accessibilityValue(source.absoluteString)
+                            }
+                            .font(.subheadline)
+                        }
+                    }
+                    .textSelection(.enabled)
+                    Spacer(minLength: 0)
+                    if theme.isCustom, let editTheme {
+                        Button("Edit…") { editTheme(theme) }
+                            .help("Open this theme in your default editor.")
+                    } else if let copyTheme {
+                        Button("Copy…") { copyTheme(theme) }
+                            .help("Create a custom copy of this theme to modify.")
                     }
                 }
-                .textSelection(.enabled)
                 .padding([.top, .horizontal])
 
                 if let error {

@@ -24,7 +24,10 @@ struct ContentThemeFamilyPickerView: View {
     @State private var darkHTML: String?
     @State private var previewError: String?
     @State private var previewedIdentity: String?
-    @State private var showsImport = false
+    @State private var showsFamilyCreation = false
+    @State private var copiedFamily: ContentThemeFamily?
+    @State private var actionError: String?
+    @State private var familyToTrash: ContentThemeFamily?
 
     private var selectedFamily: ContentThemeFamily? {
         themes.families.first { $0.id == selection.familyID }
@@ -46,11 +49,17 @@ struct ContentThemeFamilyPickerView: View {
         } detail: {
             if let family = selectedFamily {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(family.name).font(.title2).padding([.top, .horizontal])
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(family.name).font(.title2)
+                        Spacer()
+                        Button("Copy Family…") { copiedFamily = family }
+                            .help("Create a custom copy of both the light and dark themes.")
+                    }
+                    .padding([.top, .horizontal])
                     TabView(selection: $previewAppearance) {
-                        ContentThemePreviewPane(theme: lightTheme, html: lightHTML, error: previewError, appearance: .light)
+                        ContentThemePreviewPane(theme: lightTheme, html: lightHTML, error: previewError, appearance: .light, editTheme: editTheme)
                             .tabItem { Text("Light") }.tag(ContentThemeAppearance.light)
-                        ContentThemePreviewPane(theme: darkTheme, html: darkHTML, error: previewError, appearance: .dark)
+                        ContentThemePreviewPane(theme: darkTheme, html: darkHTML, error: previewError, appearance: .dark, editTheme: editTheme)
                             .tabItem { Text("Dark") }.tag(ContentThemeAppearance.dark)
                     }
                     .padding([.horizontal, .bottom])
@@ -68,10 +77,7 @@ struct ContentThemeFamilyPickerView: View {
                         .padding([.top, .horizontal])
                 }
                 HStack {
-                    Button("Import Theme…") { showsImport = true }
-                        .help("Import a Major Tom CSS theme and check its requirements.")
-                    Button("Open Themes Folder…") { themes.openCustomThemesInFinder() }
-                        .help("Open the custom themes folder in Finder.")
+                    Button("Create Theme Family…") { showsFamilyCreation = true }
                     Spacer()
                     Button("Cancel") { dismissWindow(id: "content-theme-families") }
                         .keyboardShortcut(.cancelAction)
@@ -85,16 +91,58 @@ struct ContentThemeFamilyPickerView: View {
         .navigationTitle("Choose Theme Family")
         .preferredColorScheme(applicationColorScheme)
         .task(id: previewIdentity) { await refreshPreviews() }
-        .sheet(isPresented: $showsImport) {
-            ContentThemeImportSheet(themes: themes) { theme in
-                if let family = themes.families.first(where: { $0.lightTheme == theme.id || $0.darkTheme == theme.id }) {
-                    selection.familyID = family.id
+        .sheet(isPresented: $showsFamilyCreation) {
+            ThemeNameSheet(suggestedName: "Untitled Family", appearance: .light, purpose: .family) { name, _ in
+                let result = try await themes.createThemeFamily(name: name)
+                selection.familyID = result.family.id
+                showsFamilyCreation = false
+                do {
+                    for member in result.members { try themes.openInEditor(member) }
+                } catch {
+                    actionError = "The theme family was created, but its files couldn’t be opened: \(error.localizedDescription)"
                 }
             }
+        }
+        .sheet(item: $copiedFamily) { original in
+            ThemeNameSheet(suggestedName: "\(original.name) Copy", appearance: .light, purpose: .copyFamily(original)) { name, _ in
+                let result = try await themes.createThemeFamily(name: name, copying: original)
+                selection.familyID = result.family.id
+                copiedFamily = nil
+                do {
+                    for member in result.members { try themes.openInEditor(member) }
+                } catch {
+                    actionError = "The theme family was copied, but its files couldn’t be opened: \(error.localizedDescription)"
+                }
+            }
+        }
+        .alert("Couldn’t Complete Theme Action", isPresented: Binding(
+            get: { actionError != nil }, set: { if !$0 { actionError = nil } }
+        )) {
+            Button("OK", role: .cancel) { actionError = nil }
+        } message: {
+            Text(actionError ?? "")
+        }
+        .alert("Move “\(familyToTrash?.name ?? "")” to the Trash?", isPresented: Binding(
+            get: { familyToTrash != nil }, set: { if !$0 { familyToTrash = nil } }
+        ), presenting: familyToTrash) { family in
+            Button("Cancel", role: .cancel) {}.keyboardShortcut(.defaultAction)
+            Button("Move to Trash", role: .destructive) {
+                Task {
+                    do { try await themes.moveToTrash(family) }
+                    catch { actionError = error.localizedDescription }
+                }
+            }
+        } message: { _ in
+            Text("Both the Light and Dark CSS files will be moved to the Trash. If the family is in use, a replacement will be selected.")
         }
         .onChange(of: themes.families) { _, current in
             if !current.contains(where: { $0.id == selection.familyID }) { selection.prepare() }
         }
+    }
+
+    private func editTheme(_ theme: ContentTheme) {
+        do { try themes.openInEditor(theme) }
+        catch { actionError = error.localizedDescription }
     }
 
     private func familySection(isCustom: Bool) -> some View {
@@ -102,7 +150,27 @@ struct ContentThemeFamilyPickerView: View {
         return Group {
             if !families.isEmpty {
                 Section(isCustom ? "Custom" : "Built-in") {
-                    ForEach(families) { family in Text(family.name).tag(family.id) }
+                    ForEach(families) { family in
+                        Text(family.name)
+                            .tag(family.id)
+                            .contextMenu {
+                                if family.isCustom {
+                                    Button("Reveal in Finder") {
+                                        do { try themes.revealInFinder(family) }
+                                        catch { actionError = error.localizedDescription }
+                                    }
+                                    Button("Edit") {
+                                        do { try themes.openInEditor(family) }
+                                        catch { actionError = error.localizedDescription }
+                                    }
+                                }
+                                Button("Copy…") { copiedFamily = family }
+                                if family.isCustom {
+                                    Divider()
+                                    Button("Move to Trash…", role: .destructive) { familyToTrash = family }
+                                }
+                            }
+                    }
                 }
             }
         }

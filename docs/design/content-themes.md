@@ -61,9 +61,20 @@ Previews must not navigate or fetch remote content.
 
 Create Theme asks for a name and Light or Dark starting colors, then opens a complete
 starter in the default external editor. Starters do not appear as built-in themes.
-Customize Theme copies a built-in; Edit Theme opens a custom file directly. Copies
-preserve appearance and attribution and never overwrite another theme. Open Themes
-Folder provides access in Finder.
+New themes and families set `@author` to the local user’s full name followed by
+the account name in parentheses.
+Copy in the preview header creates a custom copy to modify; Edit opens a custom
+theme directly. Copies preserve appearance and attribution and never overwrite
+another theme. The files open in the default external editor.
+
+Create Theme Family in the family chooser creates matching Light and Dark starters
+with one shared name, then opens both files for editing. Family names must be unused.
+Copy Family duplicates both members under a new shared theme and family name,
+preserving their styles and attribution.
+Appearance Settings provides Import Theme and Open Themes Folder.
+
+Context menus offer Copy for built-ins. Custom themes also support Reveal in Finder,
+Edit, and Move to Trash with confirmation. Family actions affect both members.
 
 Saved edits update previews and pages already using the theme. Cancelling a picker
 does not undo file creation or external edits. Renaming a display name preserves
@@ -75,9 +86,9 @@ feel and identify its source without presenting an adaptation as an official var
 
 ## Importing themes
 
-Import Theme in either picker adds a CSS file to Custom, preserves its content and
-attribution, and never replaces an existing file. Validation explains unmet
-requirements before import. Importing does not change the active reading theme.
+Import Theme in Settings or the individual chooser adds a CSS file to Custom,
+preserves its content and attribution, and never replaces an existing file. Validation
+explains unmet requirements before import. Importing does not change the active reading theme.
 
 Imports require basic CSS structure, nonempty `@name`, `@appearance`, and `@description`
 metadata, and the five palette variables shown in the starters. Appearance must be

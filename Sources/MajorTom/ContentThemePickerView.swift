@@ -29,6 +29,7 @@ struct ContentThemePickerView: View {
     @State private var creation: ThemeCreation?
     @State private var showsImport = false
     @State private var actionError: String?
+    @State private var themeToTrash: ContentTheme?
     @State private var previewHTML: String?
     @State private var previewError: String?
     @State private var previewAppearance = ContentThemeAppearance.light
@@ -57,7 +58,12 @@ struct ContentThemePickerView: View {
             .accessibilityLabel("Content themes")
 
         } detail: {
-            ContentThemePreviewPane(theme: selectedTheme, html: previewHTML, error: previewError, appearance: previewAppearance)
+            ContentThemePreviewPane(theme: selectedTheme, html: previewHTML, error: previewError, appearance: previewAppearance,
+                copyTheme: { theme in creation = ThemeCreation(original: theme, name: ContentThemeAuthoring.suggestedCopyName(for: theme)) },
+                editTheme: { theme in
+                    do { try themes.openInEditor(theme) }
+                    catch { actionError = error.localizedDescription }
+                })
         } footer: {
             if let error = themes.error {
                 Text(error)
@@ -71,25 +77,6 @@ struct ContentThemePickerView: View {
                 Button("Create Theme…") {
                     creation = ThemeCreation(original: nil, name: "Untitled Theme")
                 }
-                Button(selectedTheme?.isCustom == true ? "Edit Theme…" : "Customize Theme…") {
-                    guard let theme = selectedTheme else { return }
-                    if theme.isCustom {
-                        do { try themes.openInEditor(theme) }
-                        catch { actionError = error.localizedDescription }
-                    } else {
-                        creation = ThemeCreation(original: theme, name: ContentThemeAuthoring.suggestedCopyName(for: theme))
-                    }
-                }
-                .disabled(selectedTheme == nil)
-                Menu {
-                    Button("Open Themes Folder…") { themes.openCustomThemesInFinder() }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .accessibilityLabel("More Theme Actions")
-                .help("More theme actions, including opening the Themes folder.")
                 Spacer()
                 Button("Cancel") { dismissWindow(id: "content-themes") }
                     .keyboardShortcut(.cancelAction)
@@ -116,7 +103,7 @@ struct ContentThemePickerView: View {
         }
         .sheet(item: $creation) { request in
             ThemeNameSheet(
-                suggestedName: request.name, appearance: selection.slot, showsTemplatePicker: request.original == nil
+                suggestedName: request.name, appearance: selection.slot, purpose: request.original.map { .copy($0) } ?? .create
             ) { name, appearance in
                 let theme = try await themes.createTheme(name: name, appearance: appearance, copying: request.original)
                 selection.themeID = theme.id
@@ -125,12 +112,25 @@ struct ContentThemePickerView: View {
                 catch { actionError = "The theme was created, but couldn’t be opened: \(error.localizedDescription)" }
             }
         }
-        .alert("Couldn’t Open Theme", isPresented: Binding(
+        .alert("Couldn’t Complete Theme Action", isPresented: Binding(
             get: { actionError != nil }, set: { if !$0 { actionError = nil } }
         )) {
             Button("OK", role: .cancel) { actionError = nil }
         } message: {
             Text(actionError ?? "")
+        }
+        .alert("Move “\(themeToTrash?.label ?? "")” to the Trash?", isPresented: Binding(
+            get: { themeToTrash != nil }, set: { if !$0 { themeToTrash = nil } }
+        ), presenting: themeToTrash) { theme in
+            Button("Cancel", role: .cancel) {}.keyboardShortcut(.defaultAction)
+            Button("Move to Trash", role: .destructive) {
+                Task {
+                    do { try await themes.moveToTrash(theme) }
+                    catch { actionError = error.localizedDescription }
+                }
+            }
+        } message: { _ in
+            Text("The theme’s CSS file will be moved to the Trash. If it’s in use, a replacement theme will be selected.")
         }
     }
 
@@ -181,15 +181,22 @@ struct ContentThemePickerView: View {
         Text(theme.name)
             .tag(theme.id)
             .contextMenu {
-                Button("Duplicate Theme…") {
-                    selection.themeID = theme.id
-                    creation = ThemeCreation(original: theme, name: ContentThemeAuthoring.suggestedCopyName(for: theme))
-                }
                 if theme.isCustom {
-                    Button("Edit Theme…") {
+                    Button("Reveal in Finder") {
+                        do { try themes.revealInFinder(theme) }
+                        catch { actionError = error.localizedDescription }
+                    }
+                    Button("Edit") {
                         do { try themes.openInEditor(theme) }
                         catch { actionError = error.localizedDescription }
                     }
+                }
+                Button("Copy…") {
+                    creation = ThemeCreation(original: theme, name: ContentThemeAuthoring.suggestedCopyName(for: theme))
+                }
+                if theme.isCustom {
+                    Divider()
+                    Button("Move to Trash…", role: .destructive) { themeToTrash = theme }
                 }
             }
     }
@@ -227,72 +234,5 @@ struct ContentThemePickerView: View {
         else { preferences.darkContentTheme = theme.id }
         settings.preferences = preferences
         dismissWindow(id: "content-themes")
-    }
-}
-
-private struct ThemeCreation: Identifiable {
-    let id = UUID()
-    let original: ContentTheme?
-    let name: String
-}
-
-private struct ThemeNameSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var name: String
-    @State private var appearance: ContentThemeAppearance
-    @State private var isCreating = false
-    @State private var error: String?
-    @FocusState private var nameIsFocused: Bool
-    let showsTemplatePicker: Bool
-    let create: (String, ContentThemeAppearance) async throws -> Void
-
-    init(
-        suggestedName: String, appearance: ContentThemeAppearance, showsTemplatePicker: Bool,
-        create: @escaping (String, ContentThemeAppearance) async throws -> Void
-    ) {
-        _name = State(initialValue: suggestedName)
-        _appearance = State(initialValue: appearance)
-        self.showsTemplatePicker = showsTemplatePicker
-        self.create = create
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Create Custom Theme").font(.headline)
-            TextField("Theme name", text: $name).focused($nameIsFocused)
-                .disabled(isCreating)
-            if showsTemplatePicker {
-                Picker("Starting colors", selection: $appearance) {
-                    Text("Light").tag(ContentThemeAppearance.light)
-                    Text("Dark").tag(ContentThemeAppearance.dark)
-                }
-                .pickerStyle(.menu)
-                .help("Choose the light or dark starting palette for the new theme.")
-                .disabled(isCreating)
-            }
-            Text("A name may have one light and one dark theme. A theme supporting both reserves both appearances. Names cannot collide with installed themes for the same appearance, even with different capitalization or surrounding whitespace. The file opens in your default editor; saved changes update its preview and tabs using it. Conflicting edits keep the last accepted version active.")
-                .font(.callout).foregroundStyle(.secondary)
-            if let error { Text(error).foregroundStyle(.red).font(.callout) }
-            HStack {
-                if isCreating { ProgressView().controlSize(.small) }
-                Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }
-                    .keyboardShortcut(.cancelAction).disabled(isCreating)
-                Button("Create") {
-                    isCreating = true
-                    Task {
-                        do { try await create(name, appearance) }
-                        catch { self.error = error.localizedDescription }
-                        isCreating = false
-                    }
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(isCreating || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-        }
-        .padding(24)
-        .frame(width: 420)
-        .onAppear { nameIsFocused = true }
-        .interactiveDismissDisabled(isCreating)
     }
 }
